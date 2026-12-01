@@ -33,6 +33,8 @@ import {
   isGoldenKickDay,
   getEffectiveChampionConfig,
   getCompetitionTimeline,
+  COMPETITION_PUBLIC_ENDED,
+  CHAMPION_CONFIG,
 } from '../competition/competitionEngine';
 
 interface GamePageProps {
@@ -47,9 +49,9 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
   const today =
     isTestMode && testMode?.simulatedDate ? testMode.simulatedDate : getSaoPauloDateString();
   const timeline = getCompetitionTimeline(today);
-  const isTimedRound = isTimedKnockoutDay(today);
-  const isVarRound = isVarReviewDay(today);
-  const isGoldenRound = isGoldenKickDay(today);
+  const isTimedRound = isTestMode && isTimedKnockoutDay(today);
+  const isVarRound = isTestMode && isVarReviewDay(today);
+  const isGoldenRound = isTestMode && isGoldenKickDay(today);
 
   // Carrega as 5 perguntas correspondentes ao dia ativo (ou dia simulado no Modo Teste)
   const [questions, setQuestions] = useState<Question[]>(() => {
@@ -65,14 +67,20 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
   );
   const [loadingDay19, setLoadingDay19] = useState(false);
 
+  // Modo Diversão (pós-encerramento 2026: perguntas de 4 cantos sem login e ilimitado)
+  const [isFunMode, setIsFunMode] = useState<boolean>(false);
+  const [funModeCount, setFunModeCount] = useState<'5' | '25'>('5');
+
   // Atualiza perguntas ao alterar data simulada no Modo Teste ou alterações no storage
   useEffect(() => {
+    if (isFunMode) return;
     const daily = getQuestionsForDate(today);
     setQuestions(daily.length > 0 ? daily : storageService.getActiveQuestions());
-  }, [today]);
+  }, [today, isFunMode]);
 
-  // Busca perguntas dinâmicas do Dia 19 e configuração remota no Apps Script
+  // Busca perguntas dinâmicas do Dia 19 e configuração remota no Apps Script (apenas se em Modo Teste do Dia 19)
   useEffect(() => {
+    if (!isTestMode) return;
     let cancelled = false;
     const loadRemote = async () => {
       if (isGoldenRound) setLoadingDay19(true);
@@ -95,20 +103,22 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
     return () => {
       cancelled = true;
     };
-  }, [webhookUrl, isGoldenRound]);
+  }, [webhookUrl, isGoldenRound, isTestMode]);
 
   // Listen to storage changes so if admin updates, player receives it
   useEffect(() => {
     return storageService.subscribe(() => {
-      const updatedDaily = getQuestionsForDate(today);
-      setQuestions(updatedDaily.length > 0 ? updatedDaily : storageService.getActiveQuestions());
+      if (!isFunMode) {
+        const updatedDaily = getQuestionsForDate(today);
+        setQuestions(updatedDaily.length > 0 ? updatedDaily : storageService.getActiveQuestions());
+      }
       setTheme(storageService.getTheme());
       setWebhookUrl(storageService.getWebhookUrl());
       setVarQuestionText(storageService.getVarQuestion());
       setDay19Scenarios(storageService.getDay19Questions());
       setEffectiveChampion(getEffectiveChampionConfig());
     });
-  }, [today]);
+  }, [today, isFunMode]);
 
   // Game Flow State
   const [phase, setPhase] = useState<GamePhase>('START');
@@ -129,11 +139,10 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
   const [goldenKickAnswers, setGoldenKickAnswers] = useState<GoldenKickAnswer[]>([]);
   const [goldenKickSilentTenths, setGoldenKickSilentTenths] = useState<number>(0);
   const [showChampionPublic, setShowChampionPublic] = useState<boolean>(false);
-  const [dismissMysteryForLogin, setDismissMysteryForLogin] = useState<boolean>(false);
 
-  // Retomada automática de tentativa em andamento no mesmo dia (apenas modo oficial e rodadas de múltipla escolha)
+  // Retomada automática de tentativa em andamento apenas enquanto a competição estava ativa
   useEffect(() => {
-    if (isTestMode || isGoldenRound) return;
+    if (isTestMode || COMPETITION_PUBLIC_ENDED || isGoldenRound) return;
     const inProg = storageService.getInProgressAttempt();
     if (inProg && inProg.date === today && inProg.email) {
       setPlayerInfo({ name: inProg.name, email: inProg.email });
@@ -190,8 +199,35 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
     setIsMuted(muted);
   };
 
-  // Start the match
+  // Inicia partida livre (Modo Diversão — perguntas fechadas de 4 cantos sem login)
+  const handleStartFunGame = (mode: '5' | '25') => {
+    const pool = [...storageService.getActiveQuestions()];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const selected = mode === '5' ? pool.slice(0, Math.min(5, pool.length)) : pool;
+
+    setQuestions(selected);
+    setIsFunMode(true);
+    setFunModeCount(mode);
+    setPlayerInfo({ name: 'Modo Diversão', email: '' });
+    setCurrentIndex(0);
+    setScore(0);
+    setRecords([]);
+    setSelectedCorner(null);
+    setCurrentResult(null);
+    setCurrentQuestionTenths(0);
+    setVarResponse('');
+    setGoldenKickAnswers([]);
+    setGoldenKickSilentTenths(0);
+    questionStartTimeRef.current = null;
+    setPhase('AIMING');
+  };
+
+  // Start the match (Admin Test Mode)
   const handleStartGame = () => {
+    setIsFunMode(false);
     setCurrentIndex(0);
     setScore(0);
     setRecords([]);
@@ -277,7 +313,7 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
 
       setRecords((prev) => {
         const updated = [...prev, newRecord];
-        if (!isTestMode) {
+        if (!isTestMode && !isFunMode) {
           storageService.saveInProgressAttempt({
             email: playerInfo.email,
             name: playerInfo.name,
@@ -296,12 +332,11 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
           setSelectedCorner(null);
           setCurrentResult(null);
           setPhase('AIMING');
-        } else if (isVarRound) {
-          // Dia 18/11: exibe o modal opcional do VAR antes do encerramento
+        } else if (isVarRound && !isFunMode) {
           setPhase('VAR_REVIEW');
           sounds.playWhistle();
         } else {
-          if (!isTestMode) {
+          if (!isTestMode && !isFunMode) {
             storageService.clearInProgressAttempt();
           }
           setPhase('GAME_OVER');
@@ -313,15 +348,9 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
 
   const showingChampion =
     isPreviewChampion ||
+    (!isTestMode && COMPETITION_PUBLIC_ENDED && !isFunMode && phase === 'START') ||
     (effectiveChampion.isReleased && showChampionPublic);
-  const showingMystery =
-    !showingChampion &&
-    (isPreviewMystery ||
-      (!isTestMode &&
-        timeline.isEnded &&
-        !effectiveChampion.isReleased &&
-        phase === 'START' &&
-        !dismissMysteryForLogin));
+  const showingMystery = !showingChampion && isPreviewMystery;
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between selection:bg-amber-400 selection:text-slate-950 font-sans">
@@ -335,6 +364,21 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
           </div>
 
           <div className="flex items-center gap-3">
+            {isFunMode && !isTestMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  sounds.playBlip();
+                  setIsFunMode(false);
+                  setPhase('START');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Voltar à Campeã</span>
+              </button>
+            )}
+
             {isTestMode && onExitTestMode && (
               <button
                 type="button"
@@ -351,7 +395,7 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
 
             <button
               onClick={handleToggleMute}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
               title={isMuted ? 'Ativar som' : 'Desativar som'}
             >
               {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
@@ -387,12 +431,15 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
       <main className="flex-1 flex flex-col justify-center items-center px-3 sm:px-6 py-4 w-full max-w-6xl mx-auto">
         {showingChampion ? (
           <ChampionScreen
-            championName={effectiveChampion.championName}
-            championTitle={effectiveChampion.championTitle}
+            championName={isPreviewChampion ? effectiveChampion.championName : CHAMPION_CONFIG.championName}
+            championTitle={isPreviewChampion ? effectiveChampion.championTitle : CHAMPION_CONFIG.championTitle}
+            onPlayForFun={!isTestMode ? handleStartFunGame : undefined}
             onExit={
               isPreviewChampion
                 ? onExitTestMode
-                : () => setShowChampionPublic(false)
+                : !COMPETITION_PUBLIC_ENDED
+                ? () => setShowChampionPublic(false)
+                : undefined
             }
             exitLabel={isPreviewChampion ? 'Voltar ao Painel' : 'Voltar ao Início'}
           />
@@ -400,7 +447,6 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
           <PostCompetitionMysteryScreen
             onExitPreview={isPreviewMystery ? onExitTestMode : undefined}
             exitLabel="Voltar ao Painel"
-            onCheckEmail={!isPreviewMystery ? () => setDismissMysteryForLogin(true) : undefined}
           />
         ) : questions.length === 0 && !isGoldenRound ? (
           <div className="bg-slate-900 border border-slate-800 p-8 rounded-2xl text-center max-w-md">
@@ -472,6 +518,7 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
                   selectedCorner={selectedCorner}
                   onSelectCorner={handleSelectCorner}
                   result={currentResult}
+                  isFunMode={isFunMode}
                 />
               </div>
             )}
@@ -518,19 +565,30 @@ export const GamePage: React.FC<GamePageProps> = ({ testMode, onExitTestMode }) 
             {phase === 'GAME_OVER' && (
               <EndScreen
                 score={score}
-                totalQuestions={isGoldenRound ? day19Scenarios.length : questions.length}
+                totalQuestions={isGoldenRound && !isFunMode ? day19Scenarios.length : questions.length}
                 records={records}
                 playerInfo={playerInfo}
                 theme={theme}
                 webhookUrl={webhookUrl}
-                isTimedRound={isTimedRound}
+                isTimedRound={isTimedRound && !isFunMode}
                 isTestMode={isTestMode}
+                isFunMode={isFunMode}
                 effectiveDate={today}
                 varResponse={varResponse}
-                isGoldenKick={isGoldenRound}
+                isGoldenKick={isGoldenRound && !isFunMode}
                 goldenKickAnswers={goldenKickAnswers}
                 silentTimeTenths={goldenKickSilentTenths}
                 onExitTestMode={onExitTestMode}
+                onPlayAgain={isFunMode ? () => handleStartFunGame(funModeCount) : undefined}
+                onBackToChampion={
+                  isFunMode
+                    ? () => {
+                        sounds.playBlip();
+                        setIsFunMode(false);
+                        setPhase('START');
+                      }
+                    : undefined
+                }
               />
             )}
           </>

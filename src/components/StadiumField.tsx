@@ -13,6 +13,7 @@ interface StadiumFieldProps {
     ballCorner: Corner;
     keeperCorner: Corner;
   } | null;
+  isFunMode?: boolean;
 }
 
 const CROWD_CHANTS = [
@@ -28,6 +29,7 @@ export const StadiumField: React.FC<StadiumFieldProps> = ({
   selectedCorner,
   onSelectCorner,
   result,
+  isFunMode = false,
 }) => {
   const [ballState, setBallState] = useState<'spot' | Corner>('spot');
   const [keeperState, setKeeperState] = useState<'idle' | Corner>('idle');
@@ -108,7 +110,9 @@ export const StadiumField: React.FC<StadiumFieldProps> = ({
         <div className="inline-flex items-center gap-2 mb-1.5 flex-wrap justify-center">
           <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping"></span>
           <span className="font-['Press_Start_2P'] text-[9px] sm:text-xs text-amber-400 tracking-wider">
-            ESTÁDIO ACIM — FINAL DA COPA DO SGQ · ESCOLHA O CANTO
+            {isFunMode
+              ? 'ESTÁDIO ACIM — MODO DIVERSÃO · ESCOLHA O CANTO'
+              : 'ESTÁDIO ACIM — FINAL DA COPA DO SGQ · ESCOLHA O CANTO'}
           </span>
         </div>
         <h2 className="text-base sm:text-2xl font-bold text-white max-w-3xl mx-auto leading-snug drop-shadow-md">
@@ -204,7 +208,9 @@ export const StadiumField: React.FC<StadiumFieldProps> = ({
           {/* LED Advertising Board com Identidade ACIM */}
           <div className="w-full h-5 bg-slate-900 border-y border-amber-400/40 flex items-center justify-around overflow-hidden px-2">
             <span className="font-['Press_Start_2P'] text-[7px] sm:text-[8px] text-amber-300 tracking-wider whitespace-nowrap animate-pulse">
-              ★ ESTÁDIO ACIM — FINAL DA COPA DO SGQ ★ VAI, ACIM! ★ TORCIDA DA QUALIDADE ★ É COPA DO SGQ! ★
+              {isFunMode
+                ? '★ ESTÁDIO ACIM — MODO DIVERSÃO ★ VAI, ACIM! ★ TORCIDA DA QUALIDADE ★ JOGUE POR DIVERSÃO! ★'
+                : '★ ESTÁDIO ACIM — FINAL DA COPA DO SGQ ★ VAI, ACIM! ★ TORCIDA DA QUALIDADE ★ É COPA DO SGQ! ★'}
             </span>
           </div>
         </div>

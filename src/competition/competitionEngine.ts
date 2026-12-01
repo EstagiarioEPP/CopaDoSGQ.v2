@@ -36,12 +36,22 @@ export const AUTHORIZED_PARTICIPANTS: readonly string[] = [
 // LISTA TEMPORÁRIA DE E-MAILS ELIMINADOS NO MATA-MATA
 export const ELIMINATED_PARTICIPANTS: readonly string[] = [] as const;
 
-// CONFIGURAÇÃO ESTÁTICA PADRÃO DO GRANDE CAMPEÃO (SEMPRE OCULTA ATÉ LIBERAÇÃO MANUAL)
+// ENCERRAMENTO OFICIAL DA COMPETIÇÃO 2026 E CLASSIFICAÇÃO FINAL
+export const COMPETITION_PUBLIC_ENDED = true;
+
+export const FINAL_PODIUM_RANKING = [
+  { rank: '1ª', name: 'Tayla', position: 1, label: 'Grande Campeã' },
+  { rank: '2º', name: 'Nicolas', position: 2, label: '2º Lugar' },
+  { rank: '3º', name: 'Igor', position: 3, label: '3º Lugar' },
+  { rank: '4ª', name: 'Sarah', position: 4, label: '4º Lugar' },
+] as const;
+
+// CONFIGURAÇÃO OFICIAL DA GRANDE CAMPEÃ DIVULGADA NO ENCERRAMENTO
 export const CHAMPION_CONFIG: ChampionConfig = {
-  isReleased: false,
-  championName: 'Grande Campeão ACIM 2026',
+  isReleased: true,
+  championName: 'Tayla',
   championEmail: '',
-  championTitle: 'GRANDE CAMPEÃO DA COPA DO SGQ ACIM 2026',
+  championTitle: 'GRANDE CAMPEÃ DA COPA DO SGQ ACIM 2026',
 };
 
 export function getEffectiveChampionConfig(remoteConfig?: RemoteCompetitionConfig): ChampionConfig {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { PlayerInfo, GameAnswerRecord, GameTheme, GoldenKickAnswer } from '../types';
-import { Share2, Check, FlaskConical, ArrowLeft, Sparkles, Tv } from 'lucide-react';
+import { Share2, Check, FlaskConical, ArrowLeft, Sparkles, Tv, RotateCcw, Trophy } from 'lucide-react';
 import { sounds } from '../sound';
 import { storageService } from '../services/storageService';
 
@@ -13,12 +13,15 @@ interface EndScreenProps {
   webhookUrl: string;
   isTimedRound?: boolean;
   isTestMode?: boolean;
+  isFunMode?: boolean;
   effectiveDate?: string;
   varResponse?: string;
   isGoldenKick?: boolean;
   goldenKickAnswers?: GoldenKickAnswer[];
   silentTimeTenths?: number;
   onExitTestMode?: () => void;
+  onPlayAgain?: () => void;
+  onBackToChampion?: () => void;
 }
 
 export const EndScreen: React.FC<EndScreenProps> = ({
@@ -30,12 +33,15 @@ export const EndScreen: React.FC<EndScreenProps> = ({
   webhookUrl,
   isTimedRound = false,
   isTestMode = false,
+  isFunMode = false,
   effectiveDate,
   varResponse,
   isGoldenKick = false,
   goldenKickAnswers = [],
   silentTimeTenths,
   onExitTestMode,
+  onPlayAgain,
+  onBackToChampion,
 }) => {
   const [copied, setCopied] = useState(false);
   const [webhookStatus, setWebhookStatus] = useState<'idle' | 'sending' | 'success' | 'error'>('idle');
@@ -80,31 +86,39 @@ export const EndScreen: React.FC<EndScreenProps> = ({
   let message = '';
 
   if (!isGoldenKick) {
-    if (score === 5) {
+    if (percentage >= 90) {
       medalIcon = '🥇';
       medalTitle = 'MEDALHA DE OURO';
       titleBadge = '🥇 MEDALHA DE OURO - ARTILHEIRO MÁXIMO!';
-      message = 'Desempenho perfeito! 5 gols em 5 cobranças na Copa do SGQ!';
-    } else if (score === 4) {
+      message = isFunMode
+        ? `Desempenho brilhante! Você marcou ${score} gols em ${safeTotal} cobranças por diversão!`
+        : 'Desempenho perfeito! 5 gols em 5 cobranças na Copa do SGQ!';
+    } else if (percentage >= 75) {
       medalIcon = '🥈';
       medalTitle = 'MEDALHA DE PRATA';
       titleBadge = '🥈 MEDALHA DE PRATA - EXCELENTE PONTARIA!';
-      message = 'Excelente aproveitamento! 4 gols marcados com categoria!';
-    } else if (score === 3) {
+      message = isFunMode
+        ? `Excelente pontaria! ${score} gols marcados em ${safeTotal} cobranças!`
+        : 'Excelente aproveitamento! 4 gols marcados com categoria!';
+    } else if (percentage >= 55) {
       medalIcon = '🥉';
       medalTitle = 'MEDALHA DE BRONZE';
       titleBadge = '🥉 MEDALHA DE BRONZE - BOM DESEMPENHO!';
-      message = 'Bom jogo! 3 gols marcados nas cobranças!';
+      message = isFunMode
+        ? `Mandou bem! ${score} gols marcados em ${safeTotal} cobranças!`
+        : 'Bom jogo! 3 gols marcados nas cobranças!';
     } else {
       medalIcon = null;
-      titleBadge = 'Fique ligado nos próximos dias';
-      message = 'Obrigado pela sua participação! Fique ligado nos próximos dias para as novas rodadas da Copa do SGQ!';
+      titleBadge = isFunMode ? '⚽ Fim do Treino Livre!' : 'Fique ligado nos próximos dias';
+      message = isFunMode
+        ? 'Partida livre concluída! Jogue novamente quantas vezes quiser para melhorar sua pontaria no SGQ!'
+        : 'Obrigado pela sua participação! Fique ligado nos próximos dias para as novas rodadas da Copa do SGQ!';
     }
   }
 
-  // Registrar tentativa oficial apenas fora do Modo Teste
+  // Registrar tentativa oficial apenas fora do Modo Teste e fora do Modo Diversão
   useEffect(() => {
-    if (isTestMode) return;
+    if (isTestMode || isFunMode) return;
     if (playerInfo.email && playerInfo.email.trim()) {
       const cleanEmail = playerInfo.email.trim().toLowerCase();
       const today =
@@ -135,6 +149,7 @@ export const EndScreen: React.FC<EndScreenProps> = ({
     }
   }, [
     isTestMode,
+    isFunMode,
     effectiveDate,
     playerInfo.name,
     playerInfo.email,
@@ -148,9 +163,9 @@ export const EndScreen: React.FC<EndScreenProps> = ({
     isGoldenKick,
   ]);
 
-  // Auto-send result to Google Sheets Webhook silently if configured (never in Test Mode)
+  // Auto-send result to Google Sheets Webhook silently if configured (never in Test Mode or Fun Mode)
   useEffect(() => {
-    if (isTestMode || !webhookUrl || webhookUrl.trim() === '') return;
+    if (isTestMode || isFunMode || !webhookUrl || webhookUrl.trim() === '') return;
 
     const today =
       effectiveDate ||
@@ -212,6 +227,7 @@ export const EndScreen: React.FC<EndScreenProps> = ({
       });
   }, [
     isTestMode,
+    isFunMode,
     effectiveDate,
     webhookUrl,
     playerInfo,
@@ -231,6 +247,10 @@ export const EndScreen: React.FC<EndScreenProps> = ({
     sounds.playBlip();
     if (isGoldenKick) {
       const text = `🏆 Grande Final — ${theme.title} (ACIM):\n👤 Finalista: ${playerInfo.name}\n⚽ 3 cenários do Chute de Ouro enviados para a banca do SGQ!`;
+      navigator.clipboard.writeText(text);
+    } else if (isFunMode) {
+      const medalText = medalIcon ? `\n🏅 ${medalTitle}` : '';
+      const text = `⚽ Modo Diversão — ${theme.title} (ACIM):\n🎯 Gols: ${score}/${safeTotal} (${percentage}%)${medalText}`;
       navigator.clipboard.writeText(text);
     } else {
       const medalText = medalIcon ? `\n🏅 ${medalTitle}` : '';
@@ -386,9 +406,11 @@ export const EndScreen: React.FC<EndScreenProps> = ({
           {message}
         </p>
 
-        <div className="mt-3 inline-block bg-slate-800/80 px-3 py-1 rounded-md text-[11px] font-mono text-slate-400 border border-slate-700">
-          👤 {playerInfo.name} {playerInfo.email ? `• ${playerInfo.email}` : ''}
-        </div>
+        {!isFunMode && (
+          <div className="mt-3 inline-block bg-slate-800/80 px-3 py-1 rounded-md text-[11px] font-mono text-slate-400 border border-slate-700">
+            👤 {playerInfo.name} {playerInfo.email ? `• ${playerInfo.email}` : ''}
+          </div>
+        )}
       </div>
 
       {/* Big Score Cards */}
@@ -424,8 +446,8 @@ export const EndScreen: React.FC<EndScreenProps> = ({
         )}
       </div>
 
-      {/* Webhook Status Notification or Test Mode Notice */}
-      {isTestMode ? (
+      {/* Webhook Status Notification or Test/Fun Mode Notice */}
+      {isFunMode ? null : isTestMode ? (
         <div className="mb-6 p-3 bg-amber-950/40 rounded-xl border border-amber-500/40 flex items-center gap-2 text-xs text-amber-200">
           <FlaskConical className="w-4 h-4 text-amber-400 shrink-0" />
           <span>Modo Teste — Simulação concluída sem gravar na planilha oficial.</span>
@@ -502,14 +524,42 @@ export const EndScreen: React.FC<EndScreenProps> = ({
         </div>
       </div>
 
-      {/* Action Button */}
+      {/* Action Buttons */}
       <div className="flex flex-col sm:flex-row gap-3">
+        {isFunMode && onPlayAgain && (
+          <button
+            type="button"
+            onClick={() => {
+              sounds.playWhistle();
+              onPlayAgain();
+            }}
+            className="flex-1 py-3.5 px-5 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg whitespace-nowrap shrink-0"
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>Jogar Novamente</span>
+          </button>
+        )}
+
+        {isFunMode && onBackToChampion && (
+          <button
+            type="button"
+            onClick={() => {
+              sounds.playBlip();
+              onBackToChampion();
+            }}
+            className="py-3.5 px-5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg whitespace-nowrap shrink-0"
+          >
+            <Trophy className="w-4 h-4" />
+            <span>Tela da Campeã</span>
+          </button>
+        )}
+
         <button
           onClick={handleCopyShare}
-          className="flex-1 py-3.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg"
+          className={`${isFunMode ? 'py-3.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700' : 'flex-1 py-3.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-slate-950'} font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg whitespace-nowrap shrink-0`}
         >
-          {copied ? <Check className="w-4 h-4 text-slate-950" /> : <Share2 className="w-4 h-4" />}
-          <span>{copied ? 'Resultado Copiado!' : 'Copiar Meu Resultado'}</span>
+          {copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+          <span>{copied ? 'Resultado Copiado!' : 'Copiar Resultado'}</span>
         </button>
 
         {isTestMode && onExitTestMode && (
@@ -519,7 +569,7 @@ export const EndScreen: React.FC<EndScreenProps> = ({
               sounds.playBlip();
               onExitTestMode();
             }}
-            className="py-3.5 px-5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg whitespace-nowrap"
+            className="py-3.5 px-5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer flex items-center justify-center gap-2 shadow-lg whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Voltar ao Painel</span>
@@ -528,7 +578,9 @@ export const EndScreen: React.FC<EndScreenProps> = ({
       </div>
 
       <div className="mt-4 text-center text-xs text-slate-500">
-        {isTestMode
+        {isFunMode
+          ? 'Modo Diversão · Perguntas fechadas de 4 cantos · Jogue quantas vezes quiser sem login.'
+          : isTestMode
           ? 'Teste encerrado. Nenhum histórico oficial foi alterado.'
           : 'Esta rodada foi registrada. Fique ligado nos próximos dias para novas baterias da Copa do SGQ!'}
       </div>
